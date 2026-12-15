@@ -1,0 +1,6 @@
+{
+  "name": "TakaVault — Smart Cash Drawer",
+  "description": "Offline-first 3-compartment shop cash drawer ledger with 3D glowing controls, AES encryption, cloud sync, and Google Drive backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

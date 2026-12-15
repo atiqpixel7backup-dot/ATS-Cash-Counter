@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "UserVaultProfile": {
+      "title": "UserVaultProfile",
+      "description": "Private user account profile and wrapped AES vault encryption key.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vault owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Display username for the shop owner.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email / Gmail address.",
+          "maxLength": 254
+        },
+        "wrappedVaultKey": {
+          "type": "string",
+          "description": "Exported base64 AES-GCM vault key for multi-device sync.",
+          "minLength": 16,
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["uid", "username", "email", "wrappedVaultKey", "createdAt", "updatedAt"]
+    },
+    "DrawerVaultState": {
+      "title": "DrawerVaultState",
+      "description": "Encrypted snapshot of the 3-compartment cash drawer note counts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner UID matching parent user document.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "Base64 AES-256-GCM ciphertext containing drawer note counts.",
+          "minLength": 16,
+          "maxLength": 16384
+        },
+        "iv": {
+          "type": "string",
+          "description": "Base64 initialization vector for AES-GCM.",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "number",
+          "description": "Monotonic vault payload version."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sync."
+        }
+      },
+      "required": ["ownerId", "encryptedPayload", "iv", "version", "updatedAt"]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Encrypted daily cash-in / cash-out / reset history record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner UID matching parent user document.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "drawerId": {
+          "type": "string",
+          "enum": ["drawer_1", "drawer_2", "drawer_3"],
+          "description": "Target drawer compartment identifier.",
+          "maxLength": 16
+        },
+        "txType": {
+          "type": "string",
+          "enum": ["in", "out", "reset"],
+          "description": "Transaction action type.",
+          "maxLength": 16
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "Base64 AES-256-GCM ciphertext containing denomination, count delta, amount, and timestamp.",
+          "minLength": 16,
+          "maxLength": 4096
+        },
+        "iv": {
+          "type": "string",
+          "description": "Base64 initialization vector for AES-GCM.",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["ownerId", "drawerId", "txType", "encryptedPayload", "iv", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserVaultProfile" },
+      "description": "Private user vault profile and key metadata, strictly owner-only."
+    },
+    "/users/{userId}/vault/{vaultDocId}": {
+      "schema": { "$ref": "#/entities/DrawerVaultState" },
+      "description": "Encrypted 3-drawer state document (state)."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Encrypted daily transaction log subcollection."
+    }
+  }
+}

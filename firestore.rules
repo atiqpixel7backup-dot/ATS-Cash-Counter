@@ -1,0 +1,123 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened helpers
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'username', 'email', 'wrappedVaultKey', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'email', 'wrappedVaultKey', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.email == request.auth.token.email
+        && data.wrappedVaultKey is string && data.wrappedVaultKey.size() >= 16 && data.wrappedVaultKey.size() <= 512
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDrawerVaultState(data, userId) {
+      return data.keys().hasAll(['ownerId', 'encryptedPayload', 'iv', 'version', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'encryptedPayload', 'iv', 'version', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.encryptedPayload is string && data.encryptedPayload.size() >= 16 && data.encryptedPayload.size() <= 16384
+        && data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 128
+        && data.version is number && data.version >= 1
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransactionRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'drawerId', 'txType', 'encryptedPayload', 'iv', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'drawerId', 'txType', 'encryptedPayload', 'iv', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() <= 128
+        && data.drawerId is string && data.drawerId.size() <= 16 && data.drawerId in ['drawer_1', 'drawer_2', 'drawer_3']
+        && data.txType is string && data.txType.size() <= 16 && data.txType in ['in', 'out', 'reset']
+        && data.encryptedPayload is string && data.encryptedPayload.size() >= 16 && data.encryptedPayload.size() <= 4096
+        && data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    // User profile & wrapped encryption key (PII strictly owner-only, never listable)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'wrappedVaultKey', 'updatedAt']);
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Encrypted 3-drawer state snapshot
+      match /vault/{vaultDocId} {
+        allow get: if isValidId(userId) && isValidId(vaultDocId) && vaultDocId == 'state' && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(vaultDocId)
+          && vaultDocId == 'state'
+          && isVerifiedOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidDrawerVaultState(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(vaultDocId)
+          && vaultDocId == 'state'
+          && isVerifiedOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidDrawerVaultState(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['encryptedPayload', 'iv', 'version', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(vaultDocId) && vaultDocId == 'state' && isVerifiedOwner(userId);
+      }
+
+      // Encrypted daily cash-in / cash-out / reset transaction log
+      match /transactions/{txId} {
+        allow get: if isValidId(userId) && isValidId(txId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(txId)
+          && isVerifiedOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && isValidTransactionRecord(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(txId) && isVerifiedOwner(userId);
+      }
+    }
+  }
+}

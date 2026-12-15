@@ -1,0 +1,133 @@
+/**
+ * Security Rules Verification Suite (Dirty Dozen Adversarial Payloads)
+ * Maps each threat vector in security_spec.md to the rule gate in firestore.rules.
+ */
+
+export const dirtyDozenPayloads = [
+  {
+    name: '1. Cross-User Profile Read',
+    path: '/users/userA',
+    operation: 'get',
+    auth: { uid: 'userB', token: { email_verified: true } },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '2. User Directory Scraping',
+    path: '/users',
+    operation: 'list',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '3. Owner Spoofing on Profile Create',
+    path: '/users/userB',
+    operation: 'create',
+    auth: { uid: 'userB', token: { email_verified: true } },
+    payload: {
+      uid: 'userA',
+      username: 'attacker',
+      email: 'b@example.com',
+      wrappedVaultKey: '0123456789abcdef0123456789abcdef',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '4. Shadow Field Injection',
+    path: '/users/userA',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    payload: {
+      uid: 'userA',
+      username: 'owner',
+      email: 'a@example.com',
+      wrappedVaultKey: '0123456789abcdef0123456789abcdef',
+      isAdmin: true,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '5. Unverified Email Write',
+    path: '/users/userA/vault/state',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email_verified: false } },
+    payload: {
+      ownerId: 'userA',
+      encryptedPayload: 'ciphertext-placeholder-12345',
+      iv: 'iv-placeholder-123',
+      version: 1,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '6. Client Timestamp Tampering',
+    path: '/users/userA/transactions/tx_1',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    payload: {
+      ownerId: 'userA',
+      drawerId: 'drawer_1',
+      txType: 'in',
+      encryptedPayload: 'ciphertext-placeholder-12345',
+      iv: 'iv-placeholder-123',
+      createdAt: '2020-01-01T00:00:00Z',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '7. Immutable Field Mutation on Vault Update',
+    path: '/users/userA/vault/state',
+    operation: 'update',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    payload: { ownerId: 'userB' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '8. Oversized Ciphertext Payload (DoW)',
+    path: '/users/userA/vault/state',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    payload: {
+      ownerId: 'userA',
+      encryptedPayload: 'A'.repeat(20000),
+      iv: 'iv-placeholder-123',
+      version: 1,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '9. ID Poisoning on Transaction',
+    path: '/users/userA/transactions/bad.id$with*chars',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '10. Invalid Enum Injection',
+    path: '/users/userA/transactions/tx_2',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    payload: {
+      ownerId: 'userA',
+      drawerId: 'drawer_99',
+      txType: 'hack',
+      encryptedPayload: 'ciphertext-placeholder-12345',
+      iv: 'iv-placeholder-123',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '11. Transaction History Tampering',
+    path: '/users/userA/transactions/tx_1',
+    operation: 'update',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    payload: { txType: 'out' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '12. Vault Doc ID Spoofing',
+    path: '/users/userA/vault/shadow_state',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    expected: 'PERMISSION_DENIED',
+  },
+];
